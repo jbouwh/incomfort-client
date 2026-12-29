@@ -3,8 +3,14 @@
 #
 """Python client library for the InterGas InComfort system (via Lan2RF gateway)."""
 
+from collections.abc import Awaitable, Callable
+
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
 import pytest
 from common import GATEWAYS_WITH_HEATER, SERIAL_NO_0, heater_with_status
+
+from incomfortclient import Gateway
 
 # Test data...
 HEATER_SANS_ROOMS = (
@@ -190,3 +196,38 @@ async def test_heater_with_rooms_alt(gateway: str) -> None:
     heater = await heater_with_status(gateway)
     assert heater.status == HEATER_WITH_ROOMS_ALT[1]
     assert len(heater.rooms) == 1 and heater.rooms[0].status == HEATER_WITH_ROOMS_ALT[2]
+
+
+@pytest.mark.parametrize(
+    ("setpoint", "expected"),
+    [(16.4, "114"), (16.9, "119"), (17.4, "124"), (20.5, "155"), (5.0, "0")],
+)
+async def test_set_override(
+    aiohttp_server: Callable[[web.Application], Awaitable[TestServer]],
+    setpoint: float,
+    expected: str,
+) -> None:
+    """Test the override setpoint is sent in whole tenths of a degree."""
+    requests: list[dict[str, str]] = []
+    routes = web.RouteTableDef()
+
+    @routes.get("/heaterlist.json")
+    async def heater_list_hook(_request: web.Request) -> web.Response:
+        return web.json_response(GATEWAYS_WITH_HEATER[0])
+
+    @routes.get("/data.json")
+    async def data_heater_hook(request: web.Request) -> web.Response:
+        requests.append(dict(request.query))
+        return web.json_response(HEATER_WITH_ROOMS[0])
+
+    app = web.Application()
+    app.add_routes(routes)
+    server = await aiohttp_server(app)
+
+    async with ClientSession() as session:
+        gwy = Gateway(f"{server.host}:{server.port}", session=session)
+        heaters = await gwy.heaters()
+        await heaters[0].update()
+        await heaters[0].rooms[0].set_override(setpoint)
+
+    assert requests[-1] == {"heater": "0", "thermostat": "0", "setpoint": expected}
