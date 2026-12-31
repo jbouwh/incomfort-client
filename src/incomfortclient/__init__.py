@@ -403,6 +403,6 @@ class Room(IncomfortObject):
         url = (
             f"data.json?heater={self._heater._heater_idx}"
             f"&thermostat={int(self.room_no) - 1}"
-            f"&setpoint={int((setpoint - OVERRIDE_MIN_TEMP) * 10)}"
+            f"&setpoint={round((setpoint - OVERRIDE_MIN_TEMP) * 10)}"
         )
         await self._get(url)
